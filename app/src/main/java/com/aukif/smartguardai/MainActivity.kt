@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import android.content.Intent
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -68,6 +69,43 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         root.addView(videoLayout)
         root.addView(connect)
+
+        val startMonitoring = Button(this).apply {
+            text = "MULAI MONITORING"
+            setOnClickListener {
+        val intent = Intent(
+            this@MainActivity,
+            MonitoringService::class.java
+            )
+
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+
+        Toast.makeText(
+            this@MainActivity,
+            "Monitoring dimulai",
+            Toast.LENGTH_SHORT
+        ).show()
+        }
+        }
+
+        val stopMonitoring = Button(this).apply {
+            text = "HENTIKAN MONITORING"
+            setOnClickListener {
+            stopService(
+            Intent(
+                this@MainActivity,
+                MonitoringService::class.java
+            )
+            )
+           }
+          }
+
+        root.addView(startMonitoring)
+        root.addView(stopMonitoring)
 
         setContentView(root)
 
