@@ -1,30 +1,54 @@
 package com.aukif.smartguardai
 
-import android.net.Uri
-import android.os.Bundle
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.graphics.Color
+import android.os.Bundle
+import android.os.IBinder
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import android.content.Intent
-import org.videolan.libvlc.LibVLC
-import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 
 class MainActivity : AppCompatActivity() {
 
-    private var libVLC: LibVLC? = null
-    private var mediaPlayer: MediaPlayer? = null
-
     private lateinit var videoLayout: VLCVideoLayout
     private lateinit var status: TextView
 
-    private val cameraUrl =
-        "rtsp://192.168.100.14/live/ch00_1"
+    private var monitoringService: MonitoringService? = null
+    private var isBound = false
+    private var isBinding = false
+    private var shouldBind = false
+
+    private val serviceConnection = object : ServiceConnection {
+
+        override fun onServiceConnected(
+            name: ComponentName?,
+            service: IBinder?
+        ) {
+            val binder =
+                service as MonitoringService.LocalBinder
+
+            monitoringService = binder.getService()
+            isBound = true
+            isBinding = false
+
+            attachVideo()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            isBound = false
+            isBinding = false
+            monitoringService = null
+            status.text = "● KONEKSI SERVICE TERPUTUS"
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,21 +86,42 @@ class MainActivity : AppCompatActivity() {
 
         val connect = Button(this).apply {
             text = "HUBUNGKAN KE CCTV"
-            setOnClickListener { connectCamera() }
+            setOnClickListener {
+                startMonitoring()
+            }
+        }
+
+        val start = Button(this).apply {
+            text = "MULAI MONITORING"
+            setOnClickListener {
+                startMonitoring()
+            }
+        }
+
+        val stop = Button(this).apply {
+            text = "HENTIKAN MONITORING"
+            setOnClickListener {
+                stopMonitoring()
+            }
         }
 
         root.addView(title)
         root.addView(status)
         root.addView(videoLayout)
         root.addView(connect)
+        root.addView(start)
+        root.addView(stop)
 
-        val startMonitoring = Button(this).apply {
-            text = "MULAI MONITORING"
-            setOnClickListener {
+        setContentView(root)
+    }
+
+    private fun startMonitoring() {
+        shouldBind = true
+
         val intent = Intent(
-            this@MainActivity,
+            this,
             MonitoringService::class.java
-            )
+        )
 
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             startForegroundService(intent)
@@ -84,105 +129,90 @@ class MainActivity : AppCompatActivity() {
             startService(intent)
         }
 
-        Toast.makeText(
-            this@MainActivity,
-            "Monitoring dimulai",
-            Toast.LENGTH_SHORT
-        ).show()
-        }
-        }
+        bindMonitoringService()
 
-        val stopMonitoring = Button(this).apply {
-            text = "HENTIKAN MONITORING"
-            setOnClickListener {
-            stopService(
-            Intent(
-                this@MainActivity,
-                MonitoringService::class.java
-            )
-            )
-           }
-          }
+        status.text = "● MENGHUBUNGKAN CCTV..."
+    }
 
-        root.addView(startMonitoring)
-        root.addView(stopMonitoring)
+    private fun bindMonitoringService() {
+        if (!isBound && !isBinding) {
+            isBinding = true
 
-        setContentView(root)
-
-        try {
-            val options = arrayListOf(
-                "--rtsp-tcp",
-                "--network-caching=300"
+            val result = bindService(
+                Intent(this, MonitoringService::class.java),
+                serviceConnection,
+                Context.BIND_AUTO_CREATE
             )
 
-            libVLC = LibVLC(this, options)
-            mediaPlayer = MediaPlayer(libVLC)
-
-        } catch (e: Exception) {
-            status.text = "● VLC ERROR"
-            Toast.makeText(
-                this,
-                e.message ?: "Gagal memulai VLC",
-                Toast.LENGTH_LONG
-            ).show()
+            if (!result) {
+                isBinding = false
+                status.text = "● GAGAL MENGHUBUNGKAN SERVICE"
+            }
         }
     }
 
-    private fun connectCamera() {
-        try {
-            status.text = "● MENGHUBUNGKAN..."
+    private fun attachVideo() {
+        val player: MediaPlayer? =
+            monitoringService?.getMediaPlayer()
 
-            val media = Media(
-                libVLC,
-                Uri.parse(cameraUrl)
+        if (player != null) {
+            player.attachViews(
+                videoLayout,
+                null,
+                false,
+                false
             )
 
-            media.setHWDecoderEnabled(false, false)
-            media.addOption(":rtsp-tcp")
-            media.addOption(":network-caching=300")
-
-            mediaPlayer?.media = media
-            media.release()
-
-            mediaPlayer?.play()
-
-            status.text = "● MEMBUKA STREAM CCTV"
-
-        } catch (e: Exception) {
-            status.text = "● KONEKSI GAGAL"
-
-            Toast.makeText(
-                this,
-                e.message ?: "Gagal membuka RTSP",
-                Toast.LENGTH_LONG
-            ).show()
+            status.text = "● CCTV TERHUBUNG"
+        } else {
+            status.text = "● CCTV BELUM TERSEDIA"
         }
+    }
+
+    private fun stopMonitoring() {
+        shouldBind = false
+
+        if (isBound) {
+            monitoringService?.getMediaPlayer()?.detachViews()
+            unbindService(serviceConnection)
+            isBound = false
+            monitoringService = null
+        }
+
+        isBinding = false
+
+        stopService(
+            Intent(this, MonitoringService::class.java)
+        )
+
+        status.text = "● MONITORING DIHENTIKAN"
+
+        Toast.makeText(
+            this,
+            "Monitoring dihentikan",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onStart() {
         super.onStart()
 
-        mediaPlayer?.attachViews(
-            videoLayout,
-            null,
-            false,
-            false
-        )
+        if (shouldBind || MonitoringService.isRunning) {
+            shouldBind = true
+            bindMonitoringService()
+        }
     }
 
     override fun onStop() {
-        mediaPlayer?.detachViews()
+        if (isBound) {
+            monitoringService?.getMediaPlayer()?.detachViews()
+            unbindService(serviceConnection)
+            isBound = false
+            monitoringService = null
+        }
+
+        isBinding = false
+
         super.onStop()
-    }
-
-    override fun onDestroy() {
-        mediaPlayer?.stop()
-        mediaPlayer?.release()
-        mediaPlayer = null
-
-        libVLC?.release()
-        libVLC = null
-
-        super.onDestroy()
     }
 }
