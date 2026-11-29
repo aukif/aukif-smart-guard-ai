@@ -80,12 +80,21 @@ class MainActivity : AppCompatActivity() {
             libVLC = LibVLC(this, options)
             mediaPlayer = MediaPlayer(libVLC)
 
-            mediaPlayer?.attachViews(
-                videoLayout,
-                null,
-                false,
-                false
-            )
+override fun onStart() {
+    super.onStart()
+
+    mediaPlayer?.attachViews(
+        videoLayout,
+        null,
+        false,
+        false
+    )
+}
+
+override fun onStop() {
+    mediaPlayer?.detachViews()
+    super.onStop()
+}
 
         } catch (e: Exception) {
             status.text = "● VLC ERROR"
