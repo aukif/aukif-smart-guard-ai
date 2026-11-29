@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.net.Uri
+import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -20,10 +21,22 @@ class MonitoringService : Service() {
         const val NOTIFICATION_ID = 1001
         const val CAMERA_URL =
             "rtsp://192.168.100.14/live/ch00_1"
+
+        @Volatile
+        var isRunning = false
+            private set
     }
+
+    inner class LocalBinder : Binder() {
+        fun getService(): MonitoringService = this@MonitoringService
+    }
+
+    private val binder = LocalBinder()
 
     private var libVLC: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
+
+    fun getMediaPlayer(): MediaPlayer? = mediaPlayer
 
     override fun onCreate() {
         super.onCreate()
@@ -36,16 +49,12 @@ class MonitoringService : Service() {
         startId: Int
     ): Int {
 
-        val notification: Notification =
-            NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("AUKIF SMART GUARD AI")
-                .setContentText("Menghubungkan ke CCTV...")
-                .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .build()
+        val notification = buildNotification(
+            "Menghubungkan ke CCTV..."
+        )
 
         startForeground(NOTIFICATION_ID, notification)
+        isRunning = true
 
         if (mediaPlayer == null) {
             startCamera()
@@ -82,23 +91,28 @@ class MonitoringService : Service() {
 
         } catch (e: Exception) {
             updateNotification("Gagal menghubungkan CCTV")
+            releasePlayer()
         }
     }
 
-    private fun updateNotification(message: String) {
-        val notification =
-            NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("AUKIF SMART GUARD AI")
-                .setContentText(message)
-                .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .build()
+    private fun buildNotification(message: String): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("AUKIF SMART GUARD AI")
+            .setContentText(message)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
 
+    private fun updateNotification(message: String) {
         val manager =
             getSystemService(NotificationManager::class.java)
 
-        manager.notify(NOTIFICATION_ID, notification)
+        manager.notify(
+            NOTIFICATION_ID,
+            buildNotification(message)
+        )
     }
 
     private fun createNotificationChannel() {
@@ -116,18 +130,22 @@ class MonitoringService : Service() {
         }
     }
 
-    override fun onDestroy() {
+    private fun releasePlayer() {
         mediaPlayer?.stop()
         mediaPlayer?.release()
         mediaPlayer = null
 
         libVLC?.release()
         libVLC = null
-
-        super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
+    override fun onBind(intent: Intent?): IBinder {
+        return binder
+    }
+
+    override fun onDestroy() {
+        releasePlayer()
+        isRunning = false
+        super.onDestroy()
     }
 }
