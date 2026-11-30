@@ -1,18 +1,18 @@
 package com.aukif.smartguardai
 
-import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
-import android.view.PixelCopy
-import android.view.SurfaceView
-import android.view.View
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -41,13 +41,10 @@ class MainActivity : AppCompatActivity() {
             name: ComponentName?,
             service: IBinder?
         ) {
-            val binder =
-                service as MonitoringService.LocalBinder
-
+            val binder = service as MonitoringService.LocalBinder
             monitoringService = binder.getService()
             isBound = true
             isBinding = false
-
             attachVideo()
         }
 
@@ -59,12 +56,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onDestroy() {
-    frameAnalyzer?.close()
-    frameAnalyzer = null
-    super.onDestroy()
-    }
-    
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -118,12 +109,12 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 stopMonitoring()
             }
+        }
 
         val testAI = Button(this).apply {
             text = "TES DETEKSI MANUSIA"
             setOnClickListener {
                 captureAndAnalyze()
-            }
             }
         }
 
@@ -139,95 +130,93 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun findSurfaceView(view: View): SurfaceView? {
-    if (view is SurfaceView) return view
+        if (view is SurfaceView) return view
 
-    if (view is ViewGroup) {
-        for (i in 0 until view.childCount) {
-            val result = findSurfaceView(view.getChildAt(i))
-            if (result != null) return result
-        }
-    }
-
-    return null
-}
-
-private fun captureAndAnalyze() {
-    val surface = findSurfaceView(videoLayout)
-
-    if (surface == null) {
-        status.text = "● SURFACE VIDEO TIDAK DITEMUKAN"
-        return
-    }
-
-    if (!surface.holder.surface.isValid ||
-        surface.width <= 0 || surface.height <= 0
-    ) {
-        status.text = "● VIDEO BELUM SIAP"
-        return
-    }
-
-    val bitmap = Bitmap.createBitmap(
-        surface.width,
-        surface.height,
-        Bitmap.Config.ARGB_8888
-    )
-
-    status.text = "● MENGAMBIL GAMBAR..."
-
-    PixelCopy.request(
-        surface,
-        bitmap,
-        { result ->
-            if (result == PixelCopy.SUCCESS) {
-                if (frameAnalyzer == null) {
-                    frameAnalyzer = FrameAnalyzer(this)
-                }
-
-                status.text = "● AI SEDANG MENGANALISIS..."
-
-                frameAnalyzer?.analyze(
-                    bitmap,
-                    object : FrameAnalyzer.DetectionListener {
-
-                        override fun onHumanDetected(bitmap: Bitmap) {
-                            status.text = "● MANUSIA TERDETEKSI"
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Manusia terdeteksi!",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-
-                        override fun onNoHumanDetected() {
-                            status.text = "● TIDAK ADA MANUSIA"
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Tidak ada manusia terdeteksi",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-
-                        override fun onDetectionError(error: String) {
-                            status.text = "● ERROR AI: $error"
-                        }
-                    }
-                )
-            } else {
-                bitmap.recycle()
-                status.text = "● GAGAL MENGAMBIL FRAME: $result"
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val result = findSurfaceView(view.getChildAt(i))
+                if (result != null) return result
             }
-        },
-        mainHandler
-    )
-}
-    
+        }
+
+        return null
+    }
+
+    private fun captureAndAnalyze() {
+        val surface = findSurfaceView(videoLayout)
+
+        if (surface == null) {
+            status.text = "● SURFACE VIDEO TIDAK DITEMUKAN"
+            return
+        }
+
+        if (!surface.holder.surface.isValid ||
+            surface.width <= 0 || surface.height <= 0
+        ) {
+            status.text = "● VIDEO BELUM SIAP"
+            return
+        }
+
+        val bitmap = Bitmap.createBitmap(
+            surface.width,
+            surface.height,
+            Bitmap.Config.ARGB_8888
+        )
+
+        status.text = "● MENGAMBIL GAMBAR..."
+
+        PixelCopy.request(
+            surface,
+            bitmap,
+            { result ->
+                if (result == PixelCopy.SUCCESS) {
+
+                    if (frameAnalyzer == null) {
+                        frameAnalyzer = FrameAnalyzer(this)
+                    }
+
+                    status.text = "● AI SEDANG MENGANALISIS..."
+
+                    frameAnalyzer?.analyze(
+                        bitmap,
+                        object : FrameAnalyzer.DetectionListener {
+
+                            override fun onHumanDetected(bitmap: Bitmap) {
+                                status.text = "● MANUSIA TERDETEKSI"
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Manusia terdeteksi!",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+
+                            override fun onNoHumanDetected() {
+                                status.text = "● TIDAK ADA MANUSIA"
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Tidak ada manusia terdeteksi",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            override fun onDetectionError(error: String) {
+                                status.text = "● ERROR AI: $error"
+                            }
+                        }
+                    )
+                } else {
+                    bitmap.recycle()
+                    status.text = "● GAGAL MENGAMBIL FRAME: $result"
+                }
+            },
+            mainHandler
+        )
+    }
+
     private fun startMonitoring() {
         shouldBind = true
 
-        val intent = Intent(
-            this,
-            MonitoringService::class.java
-        )
+        val intent = Intent(this, MonitoringService::class.java)
 
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             startForegroundService(intent)
@@ -236,7 +225,6 @@ private fun captureAndAnalyze() {
         }
 
         bindMonitoringService()
-
         status.text = "● MENGHUBUNGKAN CCTV..."
     }
 
@@ -268,7 +256,6 @@ private fun captureAndAnalyze() {
                 false,
                 false
             )
-
             status.text = "● CCTV TERHUBUNG"
         } else {
             status.text = "● CCTV BELUM TERSEDIA"
@@ -318,7 +305,12 @@ private fun captureAndAnalyze() {
         }
 
         isBinding = false
-
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        frameAnalyzer?.close()
+        frameAnalyzer = null
+        super.onDestroy()
     }
 }
