@@ -31,6 +31,8 @@ import android.content.ContentValues
 import android.net.Uri
 import android.provider.MediaStore
 import android.media.MediaScannerConnection
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
 
