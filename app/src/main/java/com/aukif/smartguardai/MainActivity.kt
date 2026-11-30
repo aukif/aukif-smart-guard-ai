@@ -1,5 +1,11 @@
 package com.aukif.smartguardai
 
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -20,6 +26,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var videoLayout: VLCVideoLayout
     private lateinit var status: TextView
+
+    private var frameAnalyzer: FrameAnalyzer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var monitoringService: MonitoringService? = null
     private var isBound = false
@@ -50,6 +59,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+    frameAnalyzer?.close()
+    frameAnalyzer = null
+    super.onDestroy()
+    }
+    
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -103,6 +118,13 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 stopMonitoring()
             }
+
+        val testAI = Button(this).apply {
+            text = "TES DETEKSI MANUSIA"
+            setOnClickListener {
+                captureAndAnalyze()
+            }
+            }
         }
 
         root.addView(title)
@@ -111,10 +133,94 @@ class MainActivity : AppCompatActivity() {
         root.addView(connect)
         root.addView(start)
         root.addView(stop)
+        root.addView(testAI)
 
         setContentView(root)
     }
 
+    private fun findSurfaceView(view: View): SurfaceView? {
+    if (view is SurfaceView) return view
+
+    if (view is ViewGroup) {
+        for (i in 0 until view.childCount) {
+            val result = findSurfaceView(view.getChildAt(i))
+            if (result != null) return result
+        }
+    }
+
+    return null
+}
+
+private fun captureAndAnalyze() {
+    val surface = findSurfaceView(videoLayout)
+
+    if (surface == null) {
+        status.text = "● SURFACE VIDEO TIDAK DITEMUKAN"
+        return
+    }
+
+    if (!surface.holder.surface.isValid ||
+        surface.width <= 0 || surface.height <= 0
+    ) {
+        status.text = "● VIDEO BELUM SIAP"
+        return
+    }
+
+    val bitmap = Bitmap.createBitmap(
+        surface.width,
+        surface.height,
+        Bitmap.Config.ARGB_8888
+    )
+
+    status.text = "● MENGAMBIL GAMBAR..."
+
+    PixelCopy.request(
+        surface,
+        bitmap,
+        { result ->
+            if (result == PixelCopy.SUCCESS) {
+                if (frameAnalyzer == null) {
+                    frameAnalyzer = FrameAnalyzer(this)
+                }
+
+                status.text = "● AI SEDANG MENGANALISIS..."
+
+                frameAnalyzer?.analyze(
+                    bitmap,
+                    object : FrameAnalyzer.DetectionListener {
+
+                        override fun onHumanDetected(bitmap: Bitmap) {
+                            status.text = "● MANUSIA TERDETEKSI"
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Manusia terdeteksi!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+
+                        override fun onNoHumanDetected() {
+                            status.text = "● TIDAK ADA MANUSIA"
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Tidak ada manusia terdeteksi",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+
+                        override fun onDetectionError(error: String) {
+                            status.text = "● ERROR AI: $error"
+                        }
+                    }
+                )
+            } else {
+                bitmap.recycle()
+                status.text = "● GAGAL MENGAMBIL FRAME: $result"
+            }
+        },
+        mainHandler
+    )
+}
+    
     private fun startMonitoring() {
         shouldBind = true
 
