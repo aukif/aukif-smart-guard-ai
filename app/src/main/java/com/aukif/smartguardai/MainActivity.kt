@@ -27,8 +27,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
-import java.io.File
-import java.io.FileOutputStream
+import android.content.ContentValues
+import android.net.Uri
+import android.provider.MediaStore
+import android.media.MediaScannerConnection
 
 class MainActivity : AppCompatActivity() {
 
@@ -257,10 +259,57 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun saveDetectionPhoto(bitmap: Bitmap): File? {
-        return try {
+    
+private fun saveDetectionPhoto(bitmap: Bitmap): Uri? {
+    return try {
+        val fileName = "MANUSIA_${System.currentTimeMillis()}.jpg"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/AUKIF_DETECTIONS"
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+
+            val uri = contentResolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values
+            ) ?: return null
+
+            try {
+                val output = contentResolver.openOutputStream(uri)
+                    ?: throw Exception("Tidak bisa membuka file")
+
+                output.use {
+                    if (!bitmap.compress(
+                            Bitmap.CompressFormat.JPEG,
+                            95,
+                            it
+                        )
+                    ) {
+                        throw Exception("Gagal menyimpan JPEG")
+                    }
+                }
+
+                val completed = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+
+                contentResolver.update(uri, completed, null, null)
+                uri
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+        } else {
             val directory = File(
-                getExternalFilesDir(Environment.DIRECTORY_PICTURES),
+                Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_PICTURES
+                ),
                 "AUKIF_DETECTIONS"
             )
 
@@ -268,26 +317,27 @@ class MainActivity : AppCompatActivity() {
                 return null
             }
 
-            val file = File(
-                directory,
-                "MANUSIA_${System.currentTimeMillis()}.jpg"
-            )
+            val file = File(directory, fileName)
 
-            FileOutputStream(file).use { output ->
-                bitmap.compress(
-                    Bitmap.CompressFormat.JPEG,
-                    90,
-                    output
-                )
+            FileOutputStream(file).use {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)
             }
 
-            file
-        } catch (e: Exception) {
-            null
-        }
-    }
+            MediaScannerConnection.scanFile(
+                this,
+                arrayOf(file.absolutePath),
+                arrayOf("image/jpeg"),
+                null
+            )
 
-    private fun showDetectionNotification(photo: File) {
+            Uri.fromFile(file)
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+    private fun showDetectionNotification(photo: Uri) {
         val channelId = "aukif_human_detection"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -315,11 +365,11 @@ class MainActivity : AppCompatActivity() {
         )
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("AUKIF SMART GUARD AI")
-            .setContentText("Manusia terdeteksi! Foto berhasil disimpan.")
+            .setContentText("Manusia terdeteksi! Foto tersimpan di Galeri.")
             .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("Manusia terdeteksi oleh CCTV. Foto: ${photo.name}")
-            )
+                 NotificationCompat.BigTextStyle()
+                 .bigText("Foto tersimpan di Pictures/AUKIF_DETECTIONS")
+             )
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
