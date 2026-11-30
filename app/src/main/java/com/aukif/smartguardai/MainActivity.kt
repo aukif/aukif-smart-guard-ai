@@ -1,12 +1,17 @@
 package com.aukif.smartguardai
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -19,8 +24,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,6 +43,25 @@ class MainActivity : AppCompatActivity() {
     private var isBinding = false
     private var shouldBind = false
 
+    private var isAnalyzing = false
+    private var lastAlertTime = 0L
+
+    private val detectionInterval = 5000L
+    private val alertCooldown = 30000L
+
+    private val autoDetectionRunnable = object : Runnable {
+        override fun run() {
+            if (isBound) {
+                captureAndAnalyze()
+            }
+
+            mainHandler.postDelayed(
+                this,
+                detectionInterval
+            )
+        }
+    }
+
     private val serviceConnection = object : ServiceConnection {
 
         override fun onServiceConnected(
@@ -42,9 +69,11 @@ class MainActivity : AppCompatActivity() {
             service: IBinder?
         ) {
             val binder = service as MonitoringService.LocalBinder
+
             monitoringService = binder.getService()
             isBound = true
             isBinding = false
+
             attachVideo()
         }
 
@@ -52,6 +81,8 @@ class MainActivity : AppCompatActivity() {
             isBound = false
             isBinding = false
             monitoringService = null
+            stopAutoDetection()
+
             status.text = "● KONEKSI SERVICE TERPUTUS"
         }
     }
@@ -111,20 +142,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val testAI = Button(this).apply {
-            text = "TES DETEKSI MANUSIA"
-            setOnClickListener {
-                captureAndAnalyze()
-            }
-        }
-
         root.addView(title)
         root.addView(status)
         root.addView(videoLayout)
         root.addView(connect)
         root.addView(start)
         root.addView(stop)
-        root.addView(testAI)
 
         setContentView(root)
     }
@@ -142,7 +165,18 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
+    private fun startAutoDetection() {
+        stopAutoDetection()
+        mainHandler.post(autoDetectionRunnable)
+    }
+
+    private fun stopAutoDetection() {
+        mainHandler.removeCallbacks(autoDetectionRunnable)
+    }
+
     private fun captureAndAnalyze() {
+        if (isAnalyzing) return
+
         val surface = findSurfaceView(videoLayout)
 
         if (surface == null) {
@@ -153,9 +187,10 @@ class MainActivity : AppCompatActivity() {
         if (!surface.holder.surface.isValid ||
             surface.width <= 0 || surface.height <= 0
         ) {
-            status.text = "● VIDEO BELUM SIAP"
             return
         }
+
+        isAnalyzing = true
 
         val bitmap = Bitmap.createBitmap(
             surface.width,
@@ -163,49 +198,58 @@ class MainActivity : AppCompatActivity() {
             Bitmap.Config.ARGB_8888
         )
 
-        status.text = "● MENGAMBIL GAMBAR..."
-
         PixelCopy.request(
             surface,
             bitmap,
             { result ->
+
                 if (result == PixelCopy.SUCCESS) {
 
                     if (frameAnalyzer == null) {
                         frameAnalyzer = FrameAnalyzer(this)
                     }
 
-                    status.text = "● AI SEDANG MENGANALISIS..."
-
                     frameAnalyzer?.analyze(
                         bitmap,
                         object : FrameAnalyzer.DetectionListener {
 
                             override fun onHumanDetected(bitmap: Bitmap) {
-                                status.text = "● MANUSIA TERDETEKSI"
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "Manusia terdeteksi!",
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                val now = System.currentTimeMillis()
+
+                                if (now - lastAlertTime >= alertCooldown) {
+                                    val photo = saveDetectionPhoto(bitmap)
+
+                                    if (photo != null) {
+                                        lastAlertTime = now
+                                        showDetectionNotification(photo)
+                                        status.text = "● MANUSIA TERDETEKSI"
+                                    } else {
+                                        status.text = "● FOTO GAGAL DISIMPAN"
+                                    }
+                                } else {
+                                    status.text = "● MANUSIA TERDETEKSI"
+                                }
+
+                                bitmap.recycle()
+                                isAnalyzing = false
                             }
 
                             override fun onNoHumanDetected() {
-                                status.text = "● TIDAK ADA MANUSIA"
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "Tidak ada manusia terdeteksi",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                status.text = "● MONITORING AKTIF - AMAN"
+                                bitmap.recycle()
+                                isAnalyzing = false
                             }
 
                             override fun onDetectionError(error: String) {
                                 status.text = "● ERROR AI: $error"
+                                bitmap.recycle()
+                                isAnalyzing = false
                             }
                         }
                     )
                 } else {
                     bitmap.recycle()
+                    isAnalyzing = false
                     status.text = "● GAGAL MENGAMBIL FRAME: $result"
                 }
             },
@@ -213,12 +257,87 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun saveDetectionPhoto(bitmap: Bitmap): File? {
+        return try {
+            val directory = File(
+                getExternalFilesDir(Environment.DIRECTORY_PICTURES),
+                "AUKIF_DETECTIONS"
+            )
+
+            if (!directory.exists() && !directory.mkdirs()) {
+                return null
+            }
+
+            val file = File(
+                directory,
+                "MANUSIA_${System.currentTimeMillis()}.jpg"
+            )
+
+            FileOutputStream(file).use { output ->
+                bitmap.compress(
+                    Bitmap.CompressFormat.JPEG,
+                    90,
+                    output
+                )
+            }
+
+            file
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun showDetectionNotification(photo: File) {
+        val channelId = "aukif_human_detection"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Deteksi Manusia",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(channel)
+        }
+
+        val openApp = PendingIntent.getActivity(
+            this,
+            2002,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(
+            this,
+            channelId
+        )
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("AUKIF SMART GUARD AI")
+            .setContentText("Manusia terdeteksi! Foto berhasil disimpan.")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText("Manusia terdeteksi oleh CCTV. Foto: ${photo.name}")
+            )
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+
+        getSystemService(NotificationManager::class.java)
+            .notify(2002, notification)
+    }
+
     private fun startMonitoring() {
         shouldBind = true
 
-        val intent = Intent(this, MonitoringService::class.java)
+        val intent = Intent(
+            this,
+            MonitoringService::class.java
+        )
 
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= 26) {
             startForegroundService(intent)
         } else {
             startService(intent)
@@ -256,7 +375,9 @@ class MainActivity : AppCompatActivity() {
                 false,
                 false
             )
+
             status.text = "● CCTV TERHUBUNG"
+            startAutoDetection()
         } else {
             status.text = "● CCTV BELUM TERSEDIA"
         }
@@ -264,6 +385,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopMonitoring() {
         shouldBind = false
+        stopAutoDetection()
 
         if (isBound) {
             monitoringService?.getMediaPlayer()?.detachViews()
@@ -297,6 +419,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        stopAutoDetection()
+
         if (isBound) {
             monitoringService?.getMediaPlayer()?.detachViews()
             unbindService(serviceConnection)
@@ -309,6 +433,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopAutoDetection()
         frameAnalyzer?.close()
         frameAnalyzer = null
         super.onDestroy()
