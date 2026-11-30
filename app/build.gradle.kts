@@ -33,4 +33,5 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("com.google.mediapipe:tasks-vision:latest.release")
+    implementation("com.github.am3n:rtsp-client-android:5.1.0")
 }
